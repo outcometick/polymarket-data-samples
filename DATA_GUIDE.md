@@ -31,7 +31,7 @@ more intervals and more days under it.
 | feed_ts_ms | price event time (ms, second-aligned) |
 | value | price as float (convenience) |
 | full_accuracy_value | exact price: integer string scaled by 1e18 — divide by 1e18 |
-| server_ts_ms | relay server send time |
+| server_ts_ms | relay server send time; empty from 2026-10-20 (UTC) on |
 | recv_ms | collector receive time |
 
 Note: two rows in the same second with different values = a same-second feed correction; the later recv_ms wins.
@@ -74,6 +74,8 @@ The `twap30s` stream no longer decides any market's outcome; it was collected an
 
 Note: book state at time t = the token's latest snapshot with recv_ms <= t.
 
+Archival rate (disclosed): snapshots are kept at most 1 per token per 1000ms (keep-first within each window) **through 2026-11-26**, and are **unthrottled from 2026-11-28** — every snapshot the venue pushed is archived. 2026-11-27 is a mixed day: throttled until the collector restart that day, unthrottled after it, so its file can hold snapshots less than 1000ms apart. The venue pushes snapshots on trading activity, not on a timer, so the interval between two snapshots is uneven and can reach tens of seconds on a quiet market.
+
 ## <SERIES>-best_bid_ask-<date>.jsonl.gz — top of book, unthrottled
 
 | field | meaning |
@@ -90,21 +92,21 @@ Note: book state at time t = the token's latest snapshot with recv_ms <= t.
 
 **Every value inside `payload` is a string**, including the timestamp. We
 normalise the venue's event time into the top-level numeric `event_ts_ms`, so
-read that instead of parsing `payload.timestamp` — measured over all 1,140,802 frames
+read that instead of parsing `payload.timestamp` — measured over all 1,199,152 frames
 of the sample day the two are identical on every single row.
 
 The venue emits one of these whenever a token's top of book moves. Prices only —
 there are **no sizes** here; for depth use `book` snapshots and `price_change`
 deltas. The two legs of a market are normally pushed together (measured on
-2026-10-18: 555,112 pairs against 2,846 single-leg pushes).
+2026-11-30: 594,277 pairs against 6,305 single-leg pushes).
 
 **An empty side is encoded as a price, not as null or a missing field**, and
 because the two outcomes of a market always sum to 1, it shows up differently on
 each leg: `best_bid = "0"` means *nobody is bidding*, and `best_ask = "1"` means
 *nobody is offering below the cap*. They are the same event seen from the two
-complementary tokens, and the counts prove it — on the sample day 11,418 frames
-carry `best_bid = "0"` and exactly 11,418 carry `best_ask = "1"` (22,836 rows,
-2.00%, no row has both).
+complementary tokens, and the counts prove it — on the sample day 10,355 frames
+carry `best_bid = "0"` and exactly 10,355 carry `best_ask = "1"` (20,710 rows,
+1.73%, no row has both).
 
 So the domain to test against is the **closed interval [0, 1]**, not the
 [0.001, 0.999] of a live quote. `"1"` is not a corrupt value here; treating it
@@ -113,8 +115,8 @@ as one discards the rows where the book state is least ambiguous.
 **Why this file exists.** `price_change` already carries best_bid/best_ask on
 every entry, but it is throttled, so a top of book rebuilt from deltas alone
 skips moves. Counting a "move" as a change in the (best bid, best ask) pair for
-one token, the same way on both files, the sample day holds **488,616** moves in
-this file and only **306,828 — 62.8%** are recoverable from the deltas. That is
+one token, the same way on both files, the sample day holds **455,280** moves in
+this file and only **369,446 — 81.1%** are recoverable from the deltas. That is
 at the finest throttle we run (on the sample day deltas were kept at 1/20ms for
 every asset); before 2026-10-18 only BTC ran at 20ms (ETH 1/100ms, everything
 else 1/500ms), so on those days other assets keep far less.
